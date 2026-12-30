@@ -64,6 +64,7 @@ class AnalyticalMember(BaseModel):
     fc_mpa: FiniteFloat
     ec_mpa: FiniteFloat
     density_kg_m3: FiniteFloat
+    lambda_factor: FiniteFloat = Field(default=1.0, ge=0.75, le=1.0)
     fy_mpa: FiniteFloat
     fyt_mpa: FiniteFloat
     effective_depth_mm: FiniteFloat

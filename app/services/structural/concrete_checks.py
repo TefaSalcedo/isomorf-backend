@@ -110,15 +110,16 @@ def _flexure(section: _Section, fy: float, mu: float, nsr: bool) -> _Flexure:
 
 def _shear(section: _Section, member: AnalyticalMember, vu: float, nu: float, nsr: bool) -> dict[str, float | str]:
     root_fc = min(sqrt(section.fc), 8.3)
+    lambda_root_fc = member.lambda_factor * root_fc
     # For a circular member these are the one-way shear b_w and d.
     b = section.h if section.circular else section.b
     d = 0.8*section.h if section.circular else section.d
     axial_stress = nu * 1000 / section.area
     if nsr:
-        coefficient = 0.17 * root_fc * (1 + axial_stress / 14) if nu >= -1e-8 else 0.0
+        coefficient = 0.17 * lambda_root_fc * (1 + axial_stress / 14) if nu >= -1e-8 else 0.0
         branch = 'NSR-10 C.11.2.1'
     else:
-        coefficient = min(0.42 * root_fc, 0.17 * root_fc + min(axial_stress / 6, 0.05 * section.fc))
+        coefficient = min(0.42 * lambda_root_fc, 0.17 * lambda_root_fc + min(axial_stress / 6, 0.05 * section.fc))
         branch = 'ACI 318-19 Table 22.5.5.1(a); assumes Av ≥ Av,min'
     vc = max(coefficient, 0.0) * b * d / 1000
     vs_max = 0.66 * root_fc * b * d / 1000
@@ -128,7 +129,7 @@ def _shear(section: _Section, member: AnalyticalMember, vu: float, nu: float, ns
     ratio_min = max(0.062 * root_fc, 0.35) * b / member.fyt_mpa
     minimum = ratio_min if not nsr or vu > phi * vc / 2 else 0.0
     return {
-        'phi': phi, 'vu_kn': vu, 'nu_kn': nu, 'vc_kn': vc, 'vs_max_kn': vs_max, 'phi_vn_max_kn': phi_vn_max,
+        'phi': phi, 'lambda_factor': member.lambda_factor, 'vu_kn': vu, 'nu_kn': nu, 'vc_kn': vc, 'vs_max_kn': vs_max, 'phi_vn_max_kn': phi_vn_max,
         'vs_req_kn': vs_req, 'av_over_s_req_mm2_per_mm': max(vs_req * 1000 / (member.fyt_mpa * d), minimum),
         'av_over_s_min_mm2_per_mm': minimum, 'shear_dcr': _ratio(vu, phi_vn_max), 'concrete_branch': branch,
     }

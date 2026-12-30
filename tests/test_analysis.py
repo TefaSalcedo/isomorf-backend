@@ -242,6 +242,31 @@ def test_circular_members_merge_and_apply_override(registered):
     assert run['summary']['passed'] is False  # no column reinforcement input
 
 
+@pytest.mark.parametrize('design_code', ['NSR-10', 'ACI-318'])
+def test_lightweight_material_modulus_and_shear_factor(registered, design_code):
+    path = project_path(registered)
+    properties = {'fc_mpa': 28, 'density_kg_m3': 1800}
+    material = created(registered.signed_post(f'{path}/materials', json={
+        'name': 'Lightweight concrete', 'category': 'concrete', 'properties': properties,
+    }))
+    beam = element(registered, path, 'beam', (6, 0), {**PRESETS, 'start_support': 'pinned', 'end_support': 'roller'}, material_id=material['id'])
+    load(registered, path, beam, 'live', 12)
+    run = created(registered.signed_post(f'{path}/analysis/run', json={'design_code': design_code, 'include_self_weight': False}))
+    member = run['analytical_model']['members'][0]
+    assert member['ec_mpa'] == pytest.approx(0.043 * 1800**1.5 * sqrt(28))
+    assert member['lambda_factor'] == 0.75
+    shear = run['results']['concrete_checks'][0]['details']['shear']
+    assert shear['vc_kn'] == pytest.approx(0.17 * 0.75 * sqrt(28) * 300 * 450 / 1000)
+
+    response = registered.signed_put(f"{path}/materials/{material['id']}", json={
+        'properties': {**properties, 'elastic_modulus_mpa': 20000, 'lambda_factor': 0.85},
+    })
+    assert response.status_code == 200, response.text
+    model = registered.client.get(f'{path}/analysis/model').json()['members'][0]
+    assert model['ec_mpa'] == 20000
+    assert model['lambda_factor'] == 0.85
+
+
 def test_combinations_are_code_specific(registered):
     path = project_path(registered)
     nsr_response = registered.client.get(f'{path}/analysis/combinations')

@@ -106,8 +106,11 @@ def _member(
         raise ValueError(f'Unsupported section shape: {raw_shape}')
 
     fc = number(mat.get('fc_mpa', mat.get('compressive_strength')), "f'c (MPa)", positive=True)
-    ec = number(mat.get('elastic_modulus_mpa', mat.get('elastic_modulus', 4700 * sqrt(fc))), 'Ec (MPa)', positive=True)
     density = number(mat.get('density_kg_m3', mat.get('density', 2400)), 'density (kg/m³)', positive=True)
+    lightweight = density < 2150
+    default_ec = (0.043 * density**1.5 if lightweight else 4700) * sqrt(fc)
+    ec = number(mat.get('elastic_modulus_mpa', mat.get('elastic_modulus', default_ec)), 'Ec (MPa)', positive=True)
+    lambda_factor = number(mat.get('lambda_factor', 0.75 if lightweight else 1.0), 'lightweight concrete λ')
     detailing = {**(section.properties if section else {}), **properties}
     d = number(detailing.get('effective_depth_mm', 0.9 * h * 1000), 'effective depth (mm)', positive=True)
     if d >= 1000 * h:
@@ -123,7 +126,7 @@ def _member(
         start_node_id=start.id, end_node_id=end.id, length_m=hypot(end.x_m - start.x_m, end.y_m - start.y_m),
         material_ref=material_ref, section_ref=section_ref, shape=shape, b_m=b, h_m=h,
         area_m2=area, gross_inertia_m4=inertia, inertia_m4=inertia * ((0.35 if is_beam else 0.70) if cracked else 1),
-        fc_mpa=fc, ec_mpa=ec, density_kg_m3=density, fy_mpa=fy, fyt_mpa=fyt,
+        fc_mpa=fc, ec_mpa=ec, density_kg_m3=density, lambda_factor=lambda_factor, fy_mpa=fy, fyt_mpa=fyt,
         effective_depth_mm=d, reinforcement_layers=layers,
     )
 
