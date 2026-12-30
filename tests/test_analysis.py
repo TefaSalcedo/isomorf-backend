@@ -4,6 +4,11 @@ from uuid import uuid4
 import pytest
 from conftest import _register
 
+from app.schemas.analysis import AnalyticalMember
+from app.services.structural.combinations import DesignCode
+from app.services.structural.concrete_checks import check_member
+from app.services.structural.solver import MemberResult, Station
+
 PRESETS = {'material_ref': 'preset:concrete-28', 'section_ref': 'preset:rect-30x50'}
 
 
@@ -161,6 +166,24 @@ def test_cantilever_service_uses_free_tip_deflection(registered, fixed_end):
 
 def test_column_wind_and_axial_hand_case(registered):
     run_column_example(registered)
+
+
+def test_column_shear_and_transverse_reinforcement_govern_in_different_combinations():
+    member = AnalyticalMember(
+        element_id=uuid4(), element_type='column', start_node_id='N1', end_node_id='N2', length_m=3,
+        shape='rectangular', b_m=0.4, h_m=0.4, area_m2=0.16, gross_inertia_m4=0.4**4/12,
+        inertia_m4=0.4**4/12, fc_mpa=28, ec_mpa=24870, density_kg_m3=2400, fy_mpa=420,
+        fyt_mpa=420, effective_depth_mm=360, reinforcement_layers=[], material_ref='concrete', section_ref='rect',
+    )
+    combinations = {}
+    for combination, axial, shear in (('high compression', -1500, 260), ('low compression', 1, 180)):
+        station = Station(0, 'right', axial, shear, 0, 0, 0)
+        combinations[combination] = MemberResult(member.element_id, {}, {'max_shear': station, 'max_tension': station}, [station])
+    result = check_member(DesignCode.NSR_10, member, combinations, None, None)['details']['shear']
+    assert result['combination'] == 'high compression'
+    assert result['reinforcement_combination'] == result['vs_req_combination'] == 'low compression'
+    assert result['vs_req_kn'] == pytest.approx(180 / 0.75)
+    assert result['av_over_s_req_mm2_per_mm'] == pytest.approx(180 / 0.75 * 1000 / (420 * 360))
 
 
 def test_exact_off_center_point_on_inclined_member(registered):

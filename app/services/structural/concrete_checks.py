@@ -256,7 +256,14 @@ def check_member(
     if not shear:
         shear.append((None, _shear(section, member, 0.0, 0.0, nsr)))
     governing_shear_id, governing_shear = max(shear, key=lambda item: float(item[1]['shear_dcr']))
-    details['shear'] = {'combination': governing_shear_id, **governing_shear}
+    reinforcement_id, reinforcement = max(shear, key=lambda item: float(item[1]['av_over_s_req_mm2_per_mm']))
+    vs_id, vs = max(shear, key=lambda item: float(item[1]['vs_req_kn']))
+    details['shear'] = {
+        'combination': governing_shear_id, **governing_shear,
+        'av_over_s_req_mm2_per_mm': reinforcement['av_over_s_req_mm2_per_mm'],
+        'reinforcement_combination': reinforcement_id,
+        'vs_req_kn': vs['vs_req_kn'], 'vs_req_combination': vs_id,
+    }
     ratios.append(float(governing_shear['shear_dcr']))
     governing_dcr = max(ratios, default=0.0)
     return {'element_id': member.element_id, 'code_references': references, 'passed': sufficient_inputs and governing_dcr <= 1.0,
