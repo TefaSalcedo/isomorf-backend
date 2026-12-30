@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from math import acos, pi, sqrt
-from typing import TypedDict
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from app.schemas.analysis import AnalyticalMember
@@ -179,9 +179,19 @@ def _interaction(section: _Section, member: AnalyticalMember, pu: float, mu: flo
     }
 
 
+def _service_deflection(result: MemberResult | None, cantilever_tip: Literal['start', 'end'] | None) -> float:
+    if result is None:
+        return 0.0
+    if cantilever_tip is None:
+        return abs(result.extrema['max_chord_relative_deflection'].chord_relative_deflection_mm)
+    root = result.critical_stations[0 if cantilever_tip == 'end' else -1].transverse_deflection_mm
+    return max(abs(station.transverse_deflection_mm - root) for station in result.critical_stations)
+
+
 def check_member(
     code: DesignCode, member: AnalyticalMember, ultimate: dict[str, MemberResult],
-    live: MemberResult | None, total: MemberResult | None,
+    live: MemberResult | None, total: MemberResult | None, *,
+    cantilever_tip: Literal['start', 'end'] | None = None,
 ) -> ConcreteCheck:
     section = _Section.from_member(member)
     nsr = code == DesignCode.NSR_10
@@ -207,8 +217,8 @@ def check_member(
         if significant_axial:
             sufficient_inputs = False
             notes.append('Beam axial demand exceeds the scope of the singly reinforced flexure screen; use a P-M assessment.')
-        immediate_live = abs(live.extrema['max_chord_relative_deflection'].chord_relative_deflection_mm) if live else 0.0
-        immediate_total = abs(total.extrema['max_chord_relative_deflection'].chord_relative_deflection_mm) if total else 0.0
+        immediate_live = _service_deflection(live, cantilever_tip)
+        immediate_total = _service_deflection(total, cantilever_tip)
         limit = member.length_m*1000/360
         live_dcr = _ratio(immediate_live, limit)
         details['service_deflection'] = {

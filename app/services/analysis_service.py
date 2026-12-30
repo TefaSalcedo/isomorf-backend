@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import asdict
 from json import dumps
 from uuid import UUID
@@ -14,7 +15,7 @@ from app.models.project_element import ProjectElement
 from app.models.structural_load import ElementLoad, LoadCase
 from app.models.team import TeamRole
 from app.models.user import User
-from app.schemas.analysis import AnalysisRunRequest, AnalyticalModelPublic, LoadCombinationPublic
+from app.schemas.analysis import AnalysisRunRequest, AnalyticalModelPublic, LoadCombinationPublic, Support
 from app.services.access_service import get_accessible_project
 from app.services.structural.combinations import DesignCode, active_combinations, list_combinations
 from app.services.structural.concrete_checks import check_member
@@ -58,11 +59,15 @@ def create_run(db: Session, user: User, project_id: str, options: AnalysisRunReq
         by_combination = {key: {member.element_id: member for member in result.members} for key, result in solved.items()}
         live = by_combination.get('S-L', {})
         total = by_combination.get('S-DL', {})
+        degrees = Counter(node_id for member in model.members for node_id in (member.start_node_id, member.end_node_id))
+        free_tips = {node.id for node in model.nodes if node.support == Support.FREE and degrees[node.id] == 1}
         checks = [
             check_member(
                 options.design_code, member,
                 {combo.id: by_combination[combo.id][member.element_id] for combo in active if combo.kind == 'ultimate'},
                 live.get(member.element_id), total.get(member.element_id),
+                cantilever_tip=('start' if member.start_node_id in free_tips else
+                                'end' if member.end_node_id in free_tips else None),
             )
             for member in model.members
         ]

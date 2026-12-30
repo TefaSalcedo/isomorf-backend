@@ -145,6 +145,20 @@ def test_beam_run_persists_derived_snapshot(registered):
     assert registered.client.get(f'{another}/analysis/runs/{run_id}').status_code == 404
 
 
+@pytest.mark.parametrize('fixed_end', ['start', 'end'])
+def test_cantilever_service_uses_free_tip_deflection(registered, fixed_end):
+    path = project_path(registered)
+    beam = element(registered, path, 'beam', (6, 0), {**PRESETS, f'{fixed_end}_support': 'fixed'})
+    load(registered, path, beam, 'live', 12)
+    run = created(registered.signed_post(f'{path}/analysis/run', json={'include_self_weight': False}))
+    service = run['results']['concrete_checks'][0]['details']['service_deflection']
+    ei = 24870 * 1000 * (0.3 * 0.5**3 / 12)
+    tip_mm = 1000 * 12 * 6**4 / (8 * ei)
+    assert service['immediate_live_mm'] == pytest.approx(tip_mm)
+    assert service['immediate_total_mm'] == pytest.approx(tip_mm)
+    assert service['live_dcr'] > 1
+
+
 def test_column_wind_and_axial_hand_case(registered):
     run_column_example(registered)
 
