@@ -10,7 +10,7 @@ from app.models.team import ProjectShare, TeamMember, TeamRole
 from app.models.user import User
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.services.access_service import get_accessible_project, resolve_project_role
-from app.services.document_service import _head_revision, ensure_baseline
+from app.services.document_service import _head_revision, append_revision, ensure_baseline
 
 
 def list_projects(db: Session, user: User) -> list[Project]:
@@ -54,11 +54,20 @@ def create_project(db: Session, user: User, payload: ProjectCreate) -> Project:
 
 
 def update_project(db: Session, user: User, project_id: UUID, payload: ProjectUpdate) -> Project:
-    values = payload.model_dump(exclude_unset=True)
+    values = payload.model_dump(exclude_unset=True, exclude={'design_settings'})
     minimum = TeamRole.OWNER if 'folder_id' in values else TeamRole.EDITOR
-    project = get_project(db, user, project_id, minimum)
+    project = get_accessible_project(db, user, project_id, minimum, lock=payload.design_settings is not None)
     if 'folder_id' in values:
         validate_folder(db, user, values['folder_id'])
+    if payload.design_settings is not None:
+        previous = project.design_settings if isinstance(project.design_settings, dict) else {}
+        settings = payload.design_settings.stored(previous)
+        seismic_changed = settings.get('seismic') != previous.get('seismic')
+        if seismic_changed:
+            ensure_baseline(db, project)
+        project.design_settings = settings
+        if seismic_changed:
+            append_revision(db, project)
     for key, value in values.items():
         setattr(project, key, value)
     db.commit()
