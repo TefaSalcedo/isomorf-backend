@@ -1,7 +1,10 @@
+from uuid import UUID
+
 import pytest
 from conftest import _register
 
 from app.data.seismic_catalog import seismic_catalog
+from app.models.project import Project
 from app.schemas.seismic import SeismicDesignConfig
 from app.services.structural.seismic import _effective_r, evaluate_seismic
 
@@ -197,3 +200,27 @@ def test_project_and_document_settings_keep_seismic_consistent(registered):
     cleared = registered.signed_put(path, json={'design_settings': {'seismic': None}})
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()['design_settings'] == {}
+
+
+@pytest.mark.parametrize('legacy_settings', [None, ['legacy']])
+@pytest.mark.parametrize('write_via_project', [False, True])
+def test_legacy_project_settings_fall_back_to_an_empty_dict(registered, db_session, legacy_settings, write_via_project):
+    created = registered.signed_post('/api/projects', json={'name': 'Legacy settings'}).json()
+    project = db_session.get(Project, UUID(created['id']))
+    project.design_settings = legacy_settings
+    db_session.commit()
+    assert project.design_settings == legacy_settings
+
+    path = f"/api/projects/{created['id']}"
+    seismic_path = f'{path}/seismic'
+    initial = registered.client.get(seismic_path)
+    assert initial.status_code == 200, initial.text
+    assert initial.json()['config']['aa'] == 0.15
+
+    config = {'aa': 0.20}
+    if write_via_project:
+        saved = registered.signed_put(path, json={'design_settings': {'seismic': config}})
+    else:
+        saved = registered.signed_put(seismic_path, json=config)
+    assert saved.status_code == 200, saved.text
+    assert registered.client.get(path).json()['design_settings']['seismic']['aa'] == 0.20

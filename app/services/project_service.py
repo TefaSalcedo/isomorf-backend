@@ -60,8 +60,9 @@ def update_project(db: Session, user: User, project_id: UUID, payload: ProjectUp
     if 'folder_id' in values:
         validate_folder(db, user, values['folder_id'])
     if payload.design_settings is not None:
-        settings = payload.design_settings.stored(project.design_settings)
-        seismic_changed = settings.get('seismic') != project.design_settings.get('seismic')
+        previous = project.design_settings if isinstance(project.design_settings, dict) else {}
+        settings = payload.design_settings.stored(previous)
+        seismic_changed = settings.get('seismic') != previous.get('seismic')
         if seismic_changed:
             ensure_baseline(db, project)
         project.design_settings = settings

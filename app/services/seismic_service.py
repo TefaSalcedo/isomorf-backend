@@ -17,13 +17,14 @@ def evaluate_config(config: SeismicDesignConfig) -> ProjectSeismicResponse:
 
 def get_project_seismic(db: Session, user: User, project_id: str | UUID) -> ProjectSeismicResponse:
     project = get_accessible_project(db, user, project_id, TeamRole.VIEWER)
-    config = SeismicDesignConfig.model_validate(project.design_settings.get('seismic') or {})
+    previous = project.design_settings if isinstance(project.design_settings, dict) else {}
+    config = SeismicDesignConfig.model_validate(previous.get('seismic') or {})
     return evaluate_config(config)
 
 
 def update_project_seismic(db: Session, user: User, project_id: UUID, payload: SeismicDesignConfig) -> ProjectSeismicResponse:
     project = get_accessible_project(db, user, project_id, TeamRole.EDITOR, lock=True)
-    previous = project.design_settings
+    previous = project.design_settings if isinstance(project.design_settings, dict) else {}
     settings = {**previous, **DesignSettings(seismic=payload).stored(previous)}
     if settings != previous:
         ensure_baseline(db, project)
