@@ -232,8 +232,7 @@ class FrameSolver:
         applied_global: list[tuple[float, float, float]] = []
         nodes = {node.id: node for node in self.model.nodes}
         for load in self.model.loads:
-            factor = factors.get(load.category, 0.0)
-            if factor == 0.0:
+            if not (factor := factors.get(load.category)):
                 continue
             x, y = load.x * factor, load.y * factor
             if load.kind == 'nodal':
