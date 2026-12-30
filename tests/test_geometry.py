@@ -124,6 +124,27 @@ def test_grid_and_levels_default_to_empty(registered, project_path):
     assert registered.client.get(f'{project_path}/levels').json() == {'stories': []}
 
 
+def test_writing_implicit_grid_and_level_defaults_preserves_redo(registered, project_path):
+    history_path = f'{project_path}/history'
+    saved = registered.signed_put(f'{project_path}/document', json={'design_settings': {'unit': 'cm'}})
+    assert saved.status_code == 200, saved.text
+    undo = registered.signed_post(f'{history_path}/undo')
+    assert undo.status_code == 200, undo.text
+    assert undo.json()['can_redo'] and undo.json()['design_settings'] == {}
+    for resource in ('grids', 'levels'):
+        path = f'{project_path}/{resource}'
+        current = registered.client.get(path)
+        assert current.status_code == 200, current.text
+        put = registered.signed_put(path, json=current.json())
+        assert put.status_code == 200 and put.json() == current.json()
+    history = registered.client.get(history_path).json()
+    assert history['head_revision'] == undo.json()['head_revision']
+    assert history['current_revision'] == undo.json()['revision']
+    redo = registered.signed_post(f'{history_path}/redo')
+    assert redo.status_code == 200, redo.text
+    assert redo.json()['design_settings'] == {'unit': 'cm'}
+
+
 def test_grid_and_levels_persist_through_document_history(registered, project_path):
     grids_path, levels_path = f'{project_path}/grids', f'{project_path}/levels'
     grids = registered.signed_put(grids_path, json={
