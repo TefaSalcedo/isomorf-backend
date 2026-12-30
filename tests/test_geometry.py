@@ -119,6 +119,21 @@ def test_document_validates_hosts_against_replacement_elements(registered, proje
     assert registered.signed_put(path, json={'elements': [opening, {**wall, 'element_type': 'beam'}]}).status_code == 422
 
 
+@pytest.mark.parametrize('element_type', ['circle', 'opening'])
+def test_element_accepts_short_story_id(registered, project_path, element_type):
+    levels = registered.signed_put(f'{project_path}/levels', json={
+        'stories': [{'id': 'base', 'name': 'Base', 'elevation_z': 0, 'height': 320}],
+    })
+    assert levels.status_code == 200, levels.text
+    path = f'{project_path}/elements'
+    response = registered.signed_post(path, json=_element(element_type, {'level_id': 'base'}))
+    assert response.status_code == 201, response.text
+    assert response.json()['properties']['level_id'] == 'base'
+    for invalid in ('', 'x' * 65):
+        response = registered.signed_post(path, json=_element(element_type, {'level_id': invalid}))
+        assert response.status_code == 422, response.text
+
+
 def test_grid_and_levels_default_to_empty(registered, project_path):
     assert registered.client.get(f'{project_path}/grids').json() == {'grid_systems': [], 'glue_elements': True}
     assert registered.client.get(f'{project_path}/levels').json() == {'stories': []}

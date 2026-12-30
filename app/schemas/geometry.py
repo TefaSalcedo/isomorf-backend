@@ -36,7 +36,7 @@ class DiscretizationConfig(BaseModel):
 class LocatedGeometryProperties(BaseModel):
     model_config = ConfigDict(extra='allow', allow_inf_nan=False)
 
-    level_id: UUID | None = None
+    level_id: str | None = Field(default=None, min_length=1, max_length=64)
     axis_id: str | None = None
 
 
@@ -96,7 +96,7 @@ class OpeningProperties(BaseModel):
     local_s: float | None = Field(default=None, ge=0)
     edge_framing_required: bool | None = None
     polygon: PolygonProperties | None = None
-    level_id: UUID | None = None
+    level_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class GridAxisLine(BaseModel):
