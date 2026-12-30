@@ -85,6 +85,29 @@ def test_opening_host_validation(registered, project_path, element_type, host_ty
     assert registered.signed_post(path, json=_element(element_type, {})).status_code == 201
 
 
+@pytest.mark.parametrize('delete_host', [True, False])
+def test_removing_host_detaches_opening_before_document_save(registered, project_path, delete_host):
+    path = f'{project_path}/elements'
+    host_type = 'wall' if delete_host else 'slab'
+    host = registered.signed_post(path, json=_element(host_type, {}))
+    assert host.status_code == 201, host.text
+    host_id = host.json()['id']
+    door = registered.signed_post(path, json=_element('door', {'host_id': host_id, 'width_bo': 90}))
+    assert door.status_code == 201, door.text
+    host_path = f'{path}/{host_id}'
+    if delete_host:
+        response = registered.signed_delete(host_path)
+        assert response.status_code == 204, response.text
+    else:
+        response = registered.signed_put(host_path, json={'element_type': 'beam'})
+        assert response.status_code == 200, response.text
+    elements = registered.client.get(path).json()
+    saved = registered.signed_put(f'{project_path}/document', json={'elements': elements})
+    assert saved.status_code == 200, saved.text
+    stored_door = next(item for item in saved.json()['elements'] if item['id'] == door.json()['id'])
+    assert stored_door['properties'] == {'width_bo': 90}
+
+
 def test_document_validates_hosts_against_replacement_elements(registered, project_path):
     wall_id, opening_id = str(uuid4()), str(uuid4())
     wall = {**_element('wall', {}), 'id': wall_id}

@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.models.project_element import ProjectElement
 from app.models.team import TeamRole
 from app.models.user import User
-from app.schemas.element import ElementPayload, ElementType, ElementUpdate, validate_element_properties
+from app.schemas.element import OPENING_TYPES, ElementPayload, ElementType, ElementUpdate, validate_element_properties
 from app.services.access_service import get_accessible_project
-from app.services.opening_service import opening_host_id, validate_opening_host
+from app.services.opening_service import HOST_TYPES, opening_host_id, validate_opening_host
 
 
 def _validate_host(db: Session, project_id: UUID, element_type: ElementType, properties: dict, element_id: UUID) -> None:
@@ -19,6 +19,16 @@ def _validate_host(db: Session, project_id: UUID, element_type: ElementType, pro
     if host_id is not None:
         host_type = db.scalar(select(ProjectElement.element_type).where(ProjectElement.project_id == project_id, ProjectElement.id == host_id))
         validate_opening_host(ElementType(host_type) if host_type is not None and host_id != element_id else None)
+
+
+def _detach_openings(db: Session, host: ProjectElement) -> None:
+    openings = db.scalars(select(ProjectElement).where(
+        ProjectElement.project_id == host.project_id,
+        ProjectElement.element_type.in_(OPENING_TYPES),
+        ProjectElement.properties['host_id'].astext == str(host.id),
+    ))
+    for opening in openings:
+        opening.properties = {key: value for key, value in opening.properties.items() if key != 'host_id'}
 
 
 def list_elements(db: Session, user: User, project_id: UUID) -> list[ProjectElement]:
@@ -60,6 +70,8 @@ def update_element(db: Session, user: User, project_id: UUID, element_id: UUID, 
         except ValidationError as exc:
             raise RequestValidationError([{**error, 'loc': ('body', 'properties', *error['loc'])} for error in exc.errors()]) from exc
     _validate_host(db, project_id, ElementType(element_type), changes.get('properties', properties), element_id)
+    if element.element_type in HOST_TYPES and element_type not in HOST_TYPES:
+        _detach_openings(db, element)
     for key, value in changes.items():
         setattr(element, key, value)
     db.commit()
@@ -69,5 +81,7 @@ def update_element(db: Session, user: User, project_id: UUID, element_id: UUID, 
 
 def delete_element(db: Session, user: User, project_id: UUID, element_id: UUID) -> None:
     element = get_element(db, user, project_id, element_id, TeamRole.EDITOR)
+    if element.element_type in HOST_TYPES:
+        _detach_openings(db, element)
     db.delete(element)
     db.commit()
