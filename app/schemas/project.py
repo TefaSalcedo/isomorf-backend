@@ -4,7 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.data.seismic_catalog import seismic_zone
 from app.schemas.element import ProjectElementPublic
+from app.schemas.seismic import SeismicDesignConfig
 
 
 class ProjectCreate(BaseModel):
@@ -48,11 +50,23 @@ class DesignSettings(BaseModel):
     hail_zone: str | None = Field(default=None, max_length=100)
     wind_zone: str | None = Field(default=None, max_length=100)
     building_code: str | None = Field(default=None, max_length=200)
+    seismic: SeismicDesignConfig | None = None
     material: MaterialConstants | None = Field(default_factory=MaterialConstants)
     layers: list[PlanLayer] | None = Field(default=None, max_length=50)
     annotation_scale: float | None = Field(default=None, gt=0, le=10000)
     dim_styles: list[DimStyle] | None = Field(default=None, max_length=30)
     active_dim_style_id: str | None = Field(default=None, max_length=64)
+
+    def stored(self, previous: dict) -> dict:
+        values = self.model_dump(exclude_unset=True, exclude={'seismic'})
+        seismic = self.seismic
+        if 'seismic' not in self.model_fields_set and previous.get('seismic') is not None:
+            seismic = SeismicDesignConfig.model_validate(previous['seismic'])
+        if seismic is not None:
+            values['seismic'] = seismic.model_dump(mode='json')
+            values['building_code'] = seismic.design_code
+            values['seismic_zone'] = seismic_zone(seismic.aa, seismic.av) if seismic.design_code == 'NSR-10' else seismic.sdc
+        return values
 
     @model_validator(mode='after')
     def validate_dim_styles(self):

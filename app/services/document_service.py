@@ -200,6 +200,19 @@ def _document_at(db: Session, project_id: UUID, revision: int) -> ProjectDocumen
     return document
 
 
+def append_revision(
+    db: Session, project: Project, changes: list[tuple[str, UUID, dict | None, dict | None]] | None = None,
+) -> None:
+    db.execute(delete(ProjectDocument).where(ProjectDocument.project_id == project.id, ProjectDocument.revision > project.current_revision))
+    revision = project.current_revision + 1
+    document = ProjectDocument(project_id=project.id, revision=revision, snapshot=_build_snapshot(db, project))
+    db.add(document)
+    db.flush()
+    for operation, element_id, before_data, after_data in changes or []:
+        db.add(ElementRevision(document_id=document.id, project_id=project.id, revision=revision, element_id=element_id, operation=operation, before=before_data, after=after_data))
+    project.current_revision = revision
+
+
 def save_document(db: Session, user: User, project_id: UUID, payload: DocumentPayload) -> dict:
     project = _locked_editable_project(db, user, project_id)
     ensure_baseline(db, project)
@@ -211,7 +224,7 @@ def save_document(db: Session, user: User, project_id: UUID, payload: DocumentPa
         project.name = payload.name
     settings_changed = False
     if payload.design_settings is not None:
-        project.design_settings = payload.design_settings.model_dump(exclude_unset=True)
+        project.design_settings = payload.design_settings.stored(previous_settings)
         settings_changed = project.design_settings != previous_settings
     db.flush()
 
@@ -231,14 +244,7 @@ def save_document(db: Session, user: User, project_id: UUID, payload: DocumentPa
         db.commit()
         return _document_state(db, project)
 
-    db.execute(delete(ProjectDocument).where(ProjectDocument.project_id == project.id, ProjectDocument.revision > project.current_revision))
-    revision = project.current_revision + 1
-    document = ProjectDocument(project_id=project.id, revision=revision, snapshot=_build_snapshot(db, project))
-    db.add(document)
-    db.flush()
-    for operation, element_id, before_data, after_data in changes:
-        db.add(ElementRevision(document_id=document.id, project_id=project.id, revision=revision, element_id=element_id, operation=operation, before=before_data, after=after_data))
-    project.current_revision = revision
+    append_revision(db, project, changes)
     db.commit()
     return _document_state(db, project)
 
