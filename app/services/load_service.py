@@ -8,7 +8,7 @@ from app.models.project_element import ProjectElement
 from app.models.structural_load import ElementLoad, LoadCase
 from app.models.team import TeamRole
 from app.models.user import User
-from app.schemas.structural_load import ElementLoadCreate, ElementLoadUpdate, LoadCaseCreate
+from app.schemas.structural_load import ElementLoadCreate, ElementLoadUpdate, LoadCaseCreate, LoadCaseUpdate
 from app.services.access_service import get_accessible_project
 from app.services.document_service import refresh_current_snapshot_links
 
@@ -35,6 +35,25 @@ def create_case(db: Session, user: User, project_id: UUID, payload: LoadCaseCrea
     return load_case
 
 
+def update_case(db: Session, user: User, project_id: UUID, case_id: UUID, payload: LoadCaseUpdate) -> LoadCase:
+    load_case = get_case(db, user, project_id, case_id, TeamRole.EDITOR)
+    if payload.name is not None:
+        load_case.name = payload.name.strip()
+    if payload.category is not None:
+        load_case.category = payload.category
+    db.commit()
+    db.refresh(load_case)
+    return load_case
+
+
+def delete_case(db: Session, user: User, project_id: UUID, case_id: UUID) -> None:
+    load_case = get_case(db, user, project_id, case_id, TeamRole.EDITOR)
+    db.delete(load_case)
+    db.flush()
+    refresh_current_snapshot_links(db, project_id)
+    db.commit()
+
+
 def list_loads(db: Session, user: User, project_id: UUID) -> list[ElementLoad]:
     get_accessible_project(db, user, project_id)
     return list(db.scalars(select(ElementLoad).join(LoadCase).where(LoadCase.project_id == project_id).order_by(ElementLoad.created_at)).all())
@@ -48,7 +67,7 @@ def validate_element(db: Session, project_id: UUID, element_id: UUID | None) -> 
 def create_load(db: Session, user: User, project_id: UUID, payload: ElementLoadCreate) -> ElementLoad:
     load_case = get_case(db, user, project_id, payload.load_case_id, TeamRole.EDITOR)
     validate_element(db, load_case.project_id, payload.element_id)
-    load = ElementLoad(**payload.model_dump())
+    load = ElementLoad(**payload.model_dump(exclude={'position'}), position=payload.position.model_dump(exclude_unset=True))
     db.add(load)
     db.flush()
     refresh_current_snapshot_links(db, project_id)
@@ -63,7 +82,10 @@ def update_load(db: Session, user: User, project_id: UUID, load_id: UUID, payloa
     if not load:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Load not found')
     validate_element(db, project_id, payload.get('element_id', load.element_id))
-    for key, value in payload.items():
+    changes: dict = dict(payload)
+    if 'position' in payload:
+        changes['position'] = payload['position'].model_dump(exclude_unset=True)
+    for key, value in changes.items():
         setattr(load, key, value)
     db.flush()
     refresh_current_snapshot_links(db, project_id)

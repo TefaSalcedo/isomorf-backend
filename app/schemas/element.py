@@ -2,7 +2,18 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+
+from app.schemas.concrete_elements import (
+    BeamProperties,
+    ColumnProperties,
+    ConcreteBaseProperties,
+    FoundationProperties,
+    JoistProperties,
+    SlabProperties,
+    StairProperties,
+    WallProperties,
+)
 
 
 class ElementType(StrEnum):
@@ -13,6 +24,7 @@ class ElementType(StrEnum):
     BEAM = 'beam'
     SLAB = 'slab'
     FOOTING = 'footing'
+    MAT_FOUNDATION = 'mat_foundation'
     STAIR = 'stair'
     RAMP = 'ramp'
     OPENING = 'opening'
@@ -34,6 +46,27 @@ class ElementType(StrEnum):
     TABLE = 'table'
 
 
+CONCRETE_PROPERTIES: dict[ElementType, type[ConcreteBaseProperties]] = {
+    ElementType.SLAB: SlabProperties,
+    ElementType.JOIST: JoistProperties,
+    ElementType.BEAM: BeamProperties,
+    ElementType.COLUMN: ColumnProperties,
+    ElementType.WALL: WallProperties,
+    ElementType.FOOTING: FoundationProperties,
+    ElementType.GRADE_BEAM: FoundationProperties,
+    ElementType.PILE: FoundationProperties,
+    ElementType.MAT_FOUNDATION: FoundationProperties,
+    ElementType.STAIR: StairProperties,
+}
+
+
+def validate_element_properties(element_type: ElementType, properties: dict) -> dict:
+    schema = CONCRETE_PROPERTIES.get(element_type)
+    if not properties or schema is None:
+        return properties
+    return schema.model_validate(properties).model_dump(exclude_unset=True)
+
+
 class ElementPayload(BaseModel):
     id: UUID | None = None
     element_type: ElementType
@@ -46,6 +79,12 @@ class ElementPayload(BaseModel):
     material_id: UUID | None = None
     section_id: UUID | None = None
     properties: dict = {}
+
+    @field_validator('properties')
+    @classmethod
+    def validate_properties(cls, properties: dict, info: ValidationInfo) -> dict:
+        element_type = info.data.get('element_type')
+        return validate_element_properties(element_type, properties) if element_type is not None else properties
 
     @model_validator(mode='after')
     def validate_coordinates(self):

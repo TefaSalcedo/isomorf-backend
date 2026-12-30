@@ -182,6 +182,87 @@ class TestAnnotations:
         assert saved[0]['properties'] == properties
 
 
+class TestConcreteProperties:
+    @pytest.mark.parametrize(
+        ('element_type', 'properties', 'invalid'),
+        [
+            ('slab', {'slab_subtype': 'solid_one_way', 'thickness_h': 180}, {'thickness_h': 0}),
+            ('slab', {'slab_subtype': 'solid_two_way', 'span_direction': 'two_way'}, {'span_direction': 'diagonal'}),
+            ('slab', {'slab_subtype': 'ribbed_one_way', 'filler_type': 'eps_polystyrene'}, {'filler_unit_weight': -1}),
+            ('slab', {'slab_subtype': 'waffle_two_way', 'top_slab_thickness': 50}, {'slab_subtype': 'ribbed_two_way'}),
+            ('joist', {'width_bw': 100, 'height_h': 320, 'clear_spacing_sn': 470}, {'width_bw': 99}),
+            ('beam', {'section_type': 'T', 'elevation_type': 'dropped', 'flange_width_bf': 800}, {'flange_width_bf': -1}),
+            ('beam', {'section_type': 'L', 'elevation_type': 'embedded', 'flange_side': 'left'}, {'flange_side': 'middle'}),
+            ('column', {'section_type': 'rectangular', 'width_b': 400, 'depth_h': 450}, {'width_b': -1}),
+            ('column', {'section_type': 'circular', 'diameter_d': 400}, {'diameter_d': 0}),
+            ('column', {'section_type': 'L', 'web_thickness_bw': 200}, {'web_thickness_bw': 0}),
+            ('column', {'section_type': 'T', 'flange_thickness_hf': 200}, {'top_fixity': 'invalid'}),
+            ('wall', {'thickness_tw': 150, 'pier_label': 'P1'}, {'thickness_tw': 99}),
+            ('footing', {'foundation_subtype': 'isolated_footing', 'bx': 1800}, {'bx': 0}),
+            ('footing', {'foundation_subtype': 'combined_footing', 'combined_shape': 'trapezoidal'}, {'combined_shape': 'circle'}),
+            ('footing', {'foundation_subtype': 'strip_footing', 'length_l': 4000}, {'length_l': 0}),
+            ('mat_foundation', {'foundation_subtype': 'mat_foundation', 'subgrade_modulus_ks': 18000}, {'subgrade_modulus_ks': 0}),
+            ('grade_beam', {'foundation_subtype': 'tie_beam', 'width_b': 300}, {'depth_df': -1}),
+            ('pile', {'foundation_subtype': 'pile_cap', 'piles': [{'local_x': 1}]}, {'piles': {}}),
+            ('stair', {'stair_subtype': 'u_shaped_two_flight', 'num_steps': 18}, {'throat_thickness_tg': 119}),
+        ],
+    )
+    def test_concrete_crud(self, registered, project, element_type, properties, invalid):
+        path = f"/api/projects/{project['id']}/elements"
+        properties = {**properties, 'layer_id': 'structure', 'legacy': None}
+        payload = {**WALL, 'element_type': element_type, 'properties': properties}
+        rejected = registered.signed_post(path, json={**payload, 'properties': {**properties, **invalid}})
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()['detail'][0]['loc'] == ['body', 'properties', next(iter(invalid))]
+
+        created = registered.signed_post(path, json=payload)
+        assert created.status_code == 201, created.text
+        element = created.json()
+        assert element['properties'] == properties
+        element_path = f"{path}/{element['id']}"
+
+        rejected = registered.signed_put(element_path, json={'properties': {**properties, **invalid}})
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()['detail'][0]['loc'] == ['body', 'properties', next(iter(invalid))]
+        assert registered.client.get(path).json() == [element]
+
+        changes = {**properties, 'cover_mm': 45, 'cracked_inertia_factor': 0.7}
+        updated = registered.signed_put(element_path, json={'properties': changes})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()['properties'] == changes
+        assert registered.client.get(path).json() == [updated.json()]
+        cleared = registered.signed_put(element_path, json={'properties': {}})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()['properties'] == {}
+        assert registered.signed_delete(element_path).status_code == 204
+        assert registered.client.get(path).json() == []
+
+    def test_document_validates_and_preserves_concrete_properties(self, registered, project):
+        project_path = f"/api/projects/{project['id']}"
+        path = f'{project_path}/document'
+        properties = {'foundation_subtype': 'mat_foundation', 'height_h': 350, 'layer_id': 'foundation'}
+        payload = {**WALL, 'element_type': 'mat_foundation', 'properties': properties}
+        saved = registered.signed_put(path, json={'elements': [payload]})
+        assert saved.status_code == 200, saved.text
+        element = saved.json()['elements'][0]
+        assert element['properties'] == properties
+
+        rejected = registered.signed_put(path, json={'elements': [{**element, 'properties': {**properties, 'height_h': 0}}]})
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()['detail'][0]['loc'] == ['body', 'elements', 0, 'properties', 'height_h']
+        assert registered.client.get(f'{project_path}/elements').json() == [element]
+
+    def test_type_change_validates_resulting_properties(self, registered, project):
+        path = f"/api/projects/{project['id']}/elements"
+        created = registered.signed_post(path, json={**WALL, 'element_type': 'column', 'properties': {'section_type': 'circular'}})
+        assert created.status_code == 201, created.text
+        element_path = f"{path}/{created.json()['id']}"
+        assert registered.signed_put(element_path, json={'element_type': 'beam'}).status_code == 422
+        updated = registered.signed_put(element_path, json={'element_type': 'beam', 'properties': {'section_type': 'T'}})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()['element_type'] == 'beam'
+
+
 class TestList:
     def test_lists_elements(self, registered, project):
         registered.signed_post(f"/api/projects/{project['id']}/elements", json=WALL)

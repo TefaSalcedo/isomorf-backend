@@ -1,13 +1,15 @@
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.project_element import ProjectElement
 from app.models.team import TeamRole
 from app.models.user import User
-from app.schemas.element import ElementPayload, ElementUpdate
+from app.schemas.element import ElementPayload, ElementType, ElementUpdate, validate_element_properties
 from app.services.access_service import get_accessible_project
 
 
@@ -37,7 +39,18 @@ def create_element(db: Session, user: User, project_id: UUID, payload: ElementPa
 
 def update_element(db: Session, user: User, project_id: UUID, element_id: UUID, payload: ElementUpdate) -> ProjectElement:
     element = get_element(db, user, project_id, element_id, TeamRole.EDITOR)
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    element_type = changes.get('element_type', element.element_type)
+    properties = changes.get('properties', element.properties)
+    for field, value in (('element_type', element_type), ('properties', properties)):
+        if value is None:
+            raise RequestValidationError([{'loc': ('body', field), 'msg': 'Field cannot be null', 'type': 'value_error'}])
+    if 'properties' in changes or element_type != element.element_type:
+        try:
+            changes['properties'] = validate_element_properties(ElementType(element_type), properties)
+        except ValidationError as exc:
+            raise RequestValidationError([{**error, 'loc': ('body', 'properties', *error['loc'])} for error in exc.errors()]) from exc
+    for key, value in changes.items():
         setattr(element, key, value)
     db.commit()
     db.refresh(element)
