@@ -23,6 +23,7 @@ from app.models.team import TeamRole
 from app.models.user import User
 from app.schemas.document import DocumentPayload
 from app.services.access_service import get_accessible_project
+from app.services.opening_service import opening_host_id, validate_opening_host
 
 ELEMENT_FIELDS = ('x1', 'y1', 'x2', 'y2', 'length', 'rotation', 'material_id', 'section_id', 'properties')
 
@@ -215,6 +216,11 @@ def append_revision(
 
 def save_document(db: Session, user: User, project_id: UUID, payload: DocumentPayload) -> dict:
     project = _locked_editable_project(db, user, project_id)
+    types_by_id = {item.id: item.element_type for item in payload.elements if item.id is not None}
+    for item in payload.elements:
+        host_id = opening_host_id(item.element_type, item.properties)
+        if host_id is not None:
+            validate_opening_host(types_by_id.get(host_id) if host_id != item.id else None)
     ensure_baseline(db, project)
     before = {el.id: _serialize_element(el) for el in _list_elements(db, project.id)}
     previous_settings = project.design_settings or {}

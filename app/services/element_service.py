@@ -11,6 +11,14 @@ from app.models.team import TeamRole
 from app.models.user import User
 from app.schemas.element import ElementPayload, ElementType, ElementUpdate, validate_element_properties
 from app.services.access_service import get_accessible_project
+from app.services.opening_service import opening_host_id, validate_opening_host
+
+
+def _validate_host(db: Session, project_id: UUID, element_type: ElementType, properties: dict, element_id: UUID) -> None:
+    host_id = opening_host_id(element_type, properties)
+    if host_id is not None:
+        host_type = db.scalar(select(ProjectElement.element_type).where(ProjectElement.project_id == project_id, ProjectElement.id == host_id))
+        validate_opening_host(ElementType(host_type) if host_type is not None and host_id != element_id else None)
 
 
 def list_elements(db: Session, user: User, project_id: UUID) -> list[ProjectElement]:
@@ -30,6 +38,7 @@ def create_element(db: Session, user: User, project_id: UUID, payload: ElementPa
     get_accessible_project(db, user, project_id, TeamRole.EDITOR)
     data = payload.model_dump(exclude={'id'})
     data['id'] = payload.id if payload.id is not None else uuid4()
+    _validate_host(db, project_id, payload.element_type, payload.properties, data['id'])
     element = ProjectElement(project_id=project_id, **data)
     db.add(element)
     db.commit()
@@ -50,6 +59,7 @@ def update_element(db: Session, user: User, project_id: UUID, element_id: UUID, 
             changes['properties'] = validate_element_properties(ElementType(element_type), properties)
         except ValidationError as exc:
             raise RequestValidationError([{**error, 'loc': ('body', 'properties', *error['loc'])} for error in exc.errors()]) from exc
+    _validate_host(db, project_id, ElementType(element_type), changes.get('properties', properties), element_id)
     for key, value in changes.items():
         setattr(element, key, value)
     db.commit()

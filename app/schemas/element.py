@@ -14,6 +14,14 @@ from app.schemas.concrete_elements import (
     StairProperties,
     WallProperties,
 )
+from app.schemas.geometry import (
+    ArcProperties,
+    CircleProperties,
+    OpeningProperties,
+    PolygonProperties,
+    PolylineProperties,
+    SplineProperties,
+)
 
 
 class ElementType(StrEnum):
@@ -44,6 +52,8 @@ class ElementType(StrEnum):
     LEADER = 'leader'
     TEXT = 'text'
     TABLE = 'table'
+    SPLINE = 'spline'
+    POLYGON = 'polygon'
 
 
 CONCRETE_PROPERTIES: dict[ElementType, type[ConcreteBaseProperties]] = {
@@ -59,12 +69,22 @@ CONCRETE_PROPERTIES: dict[ElementType, type[ConcreteBaseProperties]] = {
     ElementType.STAIR: StairProperties,
 }
 
+OPENING_TYPES = frozenset({ElementType.OPENING, ElementType.DOOR, ElementType.WINDOW})
+GEOMETRY_PROPERTIES: dict[ElementType, type[BaseModel]] = {
+    ElementType.CIRCLE: CircleProperties,
+    ElementType.ARC: ArcProperties,
+    ElementType.POLYLINE: PolylineProperties,
+    ElementType.SPLINE: SplineProperties,
+    ElementType.POLYGON: PolygonProperties,
+    **dict.fromkeys(OPENING_TYPES, OpeningProperties),
+}
+
 
 def validate_element_properties(element_type: ElementType, properties: dict) -> dict:
-    schema = CONCRETE_PROPERTIES.get(element_type)
+    schema = GEOMETRY_PROPERTIES.get(element_type) or CONCRETE_PROPERTIES.get(element_type)
     if not properties or schema is None:
         return properties
-    return schema.model_validate(properties).model_dump(exclude_unset=True)
+    return schema.model_validate(properties).model_dump(mode='json', exclude_unset=True)
 
 
 class ElementPayload(BaseModel):
@@ -91,7 +111,7 @@ class ElementPayload(BaseModel):
         # Closed polylines legitimately share their first and last vertex;
         # a block_ref whose contents collapse to its insertion point is a
         # valid point-only reference.
-        if self.element_type in (ElementType.POLYLINE, ElementType.BLOCK_REF, ElementType.TEXT):
+        if self.element_type in (ElementType.POLYLINE, ElementType.SPLINE, ElementType.POLYGON, ElementType.BLOCK_REF, ElementType.TEXT):
             return self
         if self.x1 == self.x2 and self.y1 == self.y2:
             raise ValueError('Element endpoints must be different')

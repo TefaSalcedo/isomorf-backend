@@ -38,6 +38,8 @@ class ElementType(StrEnum):
     LEADER = 'leader'
     TEXT = 'text'
     TABLE = 'table'
+    SPLINE = 'spline'
+    POLYGON = 'polygon'
 
 
 class ProjectElement(Base):
