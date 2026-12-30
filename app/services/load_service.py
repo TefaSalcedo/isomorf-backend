@@ -62,9 +62,8 @@ def update_load(db: Session, user: User, project_id: UUID, load_id: UUID, payloa
     load = db.scalar(select(ElementLoad).join(LoadCase).where(ElementLoad.id == load_id, LoadCase.project_id == project_id))
     if not load:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Load not found')
-    values = payload.model_dump(exclude_unset=True)
-    validate_element(db, project_id, values.get('element_id', load.element_id))
-    for key, value in values.items():
+    validate_element(db, project_id, payload.get('element_id', load.element_id))
+    for key, value in payload.items():
         setattr(load, key, value)
     db.flush()
     refresh_current_snapshot_links(db, project_id)

@@ -74,6 +74,31 @@ class TestLoads:
         assert registered.signed_delete(f"/api/projects/{project['id']}/loads/{load['id']}").status_code == 204
         assert registered.client.get(f"/api/projects/{project['id']}/loads").json() == []
 
+    @pytest.mark.parametrize('field', ['load_type', 'magnitude', 'unit', 'direction', 'position'])
+    def test_update_rejects_null_for_required_fields(self, registered, project, load_case, field):
+        path = f"/api/projects/{project['id']}/loads"
+        created = registered.signed_post(path, json=_load_payload(load_case))
+        assert created.status_code == 201, created.text
+
+        response = registered.signed_put(f"{path}/{created.json()['id']}", json={field: None})
+        assert response.status_code == 422, response.text
+        assert response.json()['detail'][0]['loc'] == ['body', field]
+        assert registered.client.get(path).json() == [created.json()]
+
+    def test_update_can_clear_element_link(self, registered, project, load_case):
+        project_path = f"/api/projects/{project['id']}"
+        element = registered.signed_post(
+            f'{project_path}/elements',
+            json={'element_type': 'beam', 'x1': 0, 'y1': 0, 'x2': 500, 'y2': 0, 'length': 500, 'rotation': 0, 'properties': {}},
+        )
+        assert element.status_code == 201, element.text
+        created = registered.signed_post(f'{project_path}/loads', json=_load_payload(load_case, element_id=element.json()['id']))
+        assert created.status_code == 201, created.text
+
+        response = registered.signed_put(f"{project_path}/loads/{created.json()['id']}", json={'element_id': None})
+        assert response.status_code == 200, response.text
+        assert response.json() == {**created.json(), 'element_id': None}
+
     def test_load_case_from_other_project_returns_404(self, registered, project):
         other_project = registered.signed_post('/api/projects', json={'name': 'Other'}).json()
         other_case = registered.signed_post(f"/api/projects/{other_project['id']}/load-cases", json={'name': 'Dead'}).json()
