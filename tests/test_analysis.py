@@ -203,8 +203,9 @@ def test_exact_off_center_point_on_inclined_member(registered):
 
 def test_nodal_load_coordinates_survive_node_renumbering(registered):
     path = project_path(registered)
-    first = element(registered, path, 'beam', (200, 0), PRESETS)
-    element(registered, path, 'beam', (600, 0), {**PRESETS, 'start_support': 'fixed'}, start=(400, 0))
+    first_id, second_id = sorted((uuid4(), uuid4()))
+    first = element(registered, path, 'beam', (200, 0), PRESETS, id=str(first_id))
+    element(registered, path, 'beam', (600, 0), {**PRESETS, 'start_support': 'fixed'}, start=(400, 0), id=str(second_id))
     coordinates = load(registered, path, None, 'live', 10, kind='point', unit='kN', position={'x': 600.5, 'y': 0})
     sequential = load(registered, path, None, 'live', 5, kind='point', unit='kN', position={'node_id': 'N2'})
     model_url = f'{path}/analysis/model?coordinate_unit=cm'
@@ -229,8 +230,9 @@ def test_nodal_load_coordinates_survive_node_renumbering(registered):
 def test_circular_members_merge_and_apply_override(registered):
     path = project_path(registered)
     props = {**PRESETS, 'section_ref': 'preset:circle-30'}
-    column = element(registered, path, 'column', (0, 3), props)
-    beam = element(registered, path, 'beam', (4, 3), props, start=(0.007, 3))
+    column_id, beam_id = sorted((uuid4(), uuid4()))
+    column = element(registered, path, 'column', (0, 3), props, id=str(column_id))
+    beam = element(registered, path, 'beam', (4, 3), props, start=(0.007, 3), id=str(beam_id))
     run = created(registered.signed_post(f'{path}/analysis/run', json={
         'support_overrides': [{'node_id': 'N1', 'support': 'fixed'}],
     }))
