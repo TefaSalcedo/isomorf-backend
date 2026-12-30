@@ -130,7 +130,7 @@ def _member(
 
 def _load(
     row: ElementLoad, case: LoadCase, members: dict[UUID, AnalyticalMember],
-    nodes: dict[str, AnalyticalNode], scale: float, code: DesignCode,
+    nodes: dict[str, AnalyticalNode], scale: float, tolerance: float, code: DesignCode,
 ) -> AnalyticalLoad:
     raw_type = str(row.load_type).lower()
     category = CATEGORIES.get(case.category.strip().lower())
@@ -151,7 +151,15 @@ def _load(
     if raw_type == 'surface':
         raise ValueError('Surface loads require tributary-load conversion before frame analysis')
     node_id = position.get('node_id')
-    if 'endpoint' in position:
+    if 'x' in position or 'y' in position:
+        if 'x' not in position or 'y' not in position:
+            raise ValueError('Nodal load coordinates require both x and y')
+        px, py = (number(position[axis], f'nodal load {axis} coordinate') * scale for axis in ('x', 'y'))
+        nearest = min((hypot(px - node.x_m, py - node.y_m), node.id) for node in nodes.values())
+        if nearest[0] > tolerance:
+            raise ValueError('No analytical node matches the nodal load coordinates within the merge tolerance')
+        node_id = nearest[1]
+    elif 'endpoint' in position:
         member = members.get(row.element_id) if row.element_id else None
         if not member or position['endpoint'] not in ('start', 'end'):
             raise ValueError('Nodal endpoint must be start or end of an analytical member')
@@ -261,9 +269,16 @@ def build_model(
 
     case_index = {case.id: case for case in cases}
     analytical_loads = []
+    warnings = []
     for load in loads if members else ():
         try:
-            analytical_loads.append(_load(load, case_index[load.load_case_id], members, nodes, scale, options.design_code))
+            derived = _load(load, case_index[load.load_case_id], members, nodes, scale, tolerance, options.design_code)
+            analytical_loads.append(derived)
+            if derived.kind == 'nodal' and load.element_id is None and 'node_id' in load.position and 'x' not in load.position:
+                warnings.append(
+                    f'Load {load.id}: node_id {derived.node_id} is a positional binding and may shift if elements are deleted. '
+                    'Use nodal x/y coordinates or an element endpoint instead.'
+                )
         except ValueError as exc:
             raise ValueError(f'Load {load.id}: {exc}') from exc
     if options.include_self_weight:
@@ -285,4 +300,5 @@ def build_model(
     if options.design_code == DesignCode.NSR_10:
         notes.append('In the NSR-10 subset, S is the input slot for the governing applicable roof live, hail or ponding action (B.2.4.2), not an NSR snow provision.')
     return AnalyticalModelPublic(project_id=project.id, document_revision=project.current_revision, coordinate_unit=unit,
-                                 nodes=list(nodes.values()), members=list(members.values()), loads=analytical_loads, notes=notes)
+                                 nodes=list(nodes.values()), members=list(members.values()), loads=analytical_loads,
+                                 notes=notes, warnings=warnings)

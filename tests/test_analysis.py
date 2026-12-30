@@ -27,7 +27,7 @@ def element(actor, path, kind, end, properties, start=(0, 0), **refs):
 def load(actor, path, member, category, magnitude, *, direction='-Y', kind='distributed', unit='kN/m', position=None):
     case = created(actor.signed_post(f'{path}/load-cases', json={'name': category, 'category': category}))
     return created(actor.signed_post(f'{path}/loads', json={
-        'load_case_id': case['id'], 'element_id': member['id'], 'magnitude': magnitude,
+        'load_case_id': case['id'], 'element_id': member['id'] if member else None, 'magnitude': magnitude,
         'direction': direction, 'load_type': kind, 'unit': unit, 'position': position or {},
     }))
 
@@ -176,6 +176,31 @@ def test_exact_off_center_point_on_inclined_member(registered):
     stations = [station for station in along['critical_stations'] if station['x_m'] == 2]
     assert [station['shear_kn'] for station in stations] == pytest.approx([4.8, -3.2])
     assert max(map(abs, result['equilibrium_residual'].values())) < 1e-9
+
+
+def test_nodal_load_coordinates_survive_node_renumbering(registered):
+    path = project_path(registered)
+    first = element(registered, path, 'beam', (200, 0), PRESETS)
+    element(registered, path, 'beam', (600, 0), {**PRESETS, 'start_support': 'fixed'}, start=(400, 0))
+    coordinates = load(registered, path, None, 'live', 10, kind='point', unit='kN', position={'x': 600.5, 'y': 0})
+    sequential = load(registered, path, None, 'live', 5, kind='point', unit='kN', position={'node_id': 'N2'})
+    model_url = f'{path}/analysis/model?coordinate_unit=cm'
+    before = registered.client.get(model_url).json()
+    assert {item['load_id']: item['node_id'] for item in before['loads'] if item['load_id']} == {
+        coordinates['id']: 'N4', sequential['id']: 'N2',
+    }
+    assert len(before['warnings']) == 1
+    assert sequential['id'] in before['warnings'][0] and 'may shift' in before['warnings'][0]
+    assert registered.signed_delete(f"{path}/elements/{first['id']}").status_code == 204
+    after = registered.client.get(model_url).json()
+    assert {item['node_id'] for item in after['loads'] if item['load_id']} == {'N2'}
+    run = created(registered.signed_post(f'{path}/analysis/run', json={'coordinate_unit': 'cm', 'include_self_weight': False}))
+    assert run['analytical_model']['warnings'] == after['warnings']
+    service = next(item for item in run['results']['combinations'] if item['combination']['id'] == 'S-L')
+    assert service['reactions']['N1']['fy_kn'] == pytest.approx(15)
+    load(registered, path, None, 'live', 10, kind='point', unit='kN', position={'x': 610, 'y': 0})
+    response = registered.client.get(model_url)
+    assert response.status_code == 422 and 'within the merge tolerance' in response.json()['detail']
 
 
 def test_circular_members_merge_and_apply_override(registered):

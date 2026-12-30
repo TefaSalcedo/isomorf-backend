@@ -91,6 +91,7 @@ class AnalyticalModelPublic(BaseModel):
     members: list[AnalyticalMember]
     loads: list[AnalyticalLoad]
     notes: list[str]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class LoadCombinationPublic(BaseModel):
