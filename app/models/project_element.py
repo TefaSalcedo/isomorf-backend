@@ -18,6 +18,7 @@ class ElementType(StrEnum):
     BEAM = 'beam'
     SLAB = 'slab'
     FOOTING = 'footing'
+    MAT_FOUNDATION = 'mat_foundation'
     STAIR = 'stair'
     RAMP = 'ramp'
     OPENING = 'opening'

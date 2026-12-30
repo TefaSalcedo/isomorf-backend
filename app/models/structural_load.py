@@ -20,6 +20,10 @@ class LoadType(StrEnum):
     SNOW = 'snow'
     SEISMIC = 'seismic'
     SELF_WEIGHT = 'self_weight'
+    EARTH_PRESSURE = 'earth_pressure'
+    SUPERIMPOSED_DEAD = 'superimposed_dead'
+    ROOF_LIVE = 'roof_live'
+    HAIL = 'hail'
 
 
 class LoadCase(Base):
