@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.data.seismic_catalog import seismic_zone
 from app.schemas.element import ProjectElementPublic
+from app.schemas.geometry import GridSystem, StoryLevel, validate_unique_stories
 from app.schemas.seismic import SeismicDesignConfig
 
 
@@ -44,6 +45,9 @@ class DimStyle(BaseModel):
     angle_decimals: int = Field(ge=0, le=4)
 
 
+GEOMETRY_SETTINGS = frozenset({'grid_systems', 'glue_elements', 'stories'})
+
+
 class DesignSettings(BaseModel):
     unit: str | None = Field(default=None, max_length=10)
     seismic_zone: str | None = Field(default=None, max_length=100)
@@ -56,9 +60,13 @@ class DesignSettings(BaseModel):
     annotation_scale: float | None = Field(default=None, gt=0, le=10000)
     dim_styles: list[DimStyle] | None = Field(default=None, max_length=30)
     active_dim_style_id: str | None = Field(default=None, max_length=64)
+    grid_systems: list[GridSystem] | None = None
+    glue_elements: bool | None = None
+    stories: list[StoryLevel] | None = None
 
     def stored(self, previous: dict) -> dict:
         values = self.model_dump(exclude_unset=True, exclude={'seismic'})
+        values.update({key: previous[key] for key in GEOMETRY_SETTINGS - self.model_fields_set if key in previous})
         seismic = self.seismic
         if 'seismic' not in self.model_fields_set and previous.get('seismic') is not None:
             seismic = SeismicDesignConfig.model_validate(previous['seismic'])
@@ -67,6 +75,12 @@ class DesignSettings(BaseModel):
             values['building_code'] = seismic.design_code
             values['seismic_zone'] = seismic_zone(seismic.aa, seismic.av) if seismic.design_code == 'NSR-10' else seismic.sdc
         return values
+
+    @model_validator(mode='after')
+    def validate_stories(self):
+        if self.stories is not None:
+            validate_unique_stories(self.stories)
+        return self
 
     @model_validator(mode='after')
     def validate_dim_styles(self):

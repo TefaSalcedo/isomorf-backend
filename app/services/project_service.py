@@ -8,7 +8,7 @@ from app.models.folder import Folder
 from app.models.project import Project
 from app.models.team import ProjectShare, TeamMember, TeamRole
 from app.models.user import User
-from app.schemas.project import ProjectCreate, ProjectUpdate
+from app.schemas.project import GEOMETRY_SETTINGS, ProjectCreate, ProjectUpdate
 from app.services.access_service import get_accessible_project, resolve_project_role
 from app.services.document_service import _head_revision, append_revision, ensure_baseline
 
@@ -62,11 +62,11 @@ def update_project(db: Session, user: User, project_id: UUID, payload: ProjectUp
     if payload.design_settings is not None:
         previous = project.design_settings if isinstance(project.design_settings, dict) else {}
         settings = payload.design_settings.stored(previous)
-        seismic_changed = settings.get('seismic') != previous.get('seismic')
-        if seismic_changed:
+        revisioned_settings_changed = any(settings.get(key) != previous.get(key) for key in GEOMETRY_SETTINGS | {'seismic'})
+        if revisioned_settings_changed:
             ensure_baseline(db, project)
         project.design_settings = settings
-        if seismic_changed:
+        if revisioned_settings_changed:
             append_revision(db, project)
     for key, value in values.items():
         setattr(project, key, value)
