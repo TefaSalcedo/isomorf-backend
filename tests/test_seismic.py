@@ -171,6 +171,7 @@ def test_project_seismic_write_read_and_history(registered, make_client):
     assert initial.json()['config']['design_code'] == 'NSR-10'
     assert registered.client.get(path).json()['design_settings'] == {}
     assert registered.signed_put(path, json={'design_settings': {'unit': 'm'}}).status_code == 200
+    history_before = registered.client.get(f'{path}/history').json()
     payload = {'design_code': 'ASCE 7 / ACI 318', 'sdc': 'D', 'asce_frame_class': 'SMF'}
     assert registered.client.put(seismic_path, json=payload).status_code == 401
     saved = registered.signed_put(seismic_path, json=payload)
@@ -180,8 +181,9 @@ def test_project_seismic_write_read_and_history(registered, make_client):
     assert _register(make_client()).client.get(seismic_path).status_code == 404
     settings = registered.client.get(path).json()['design_settings']
     assert settings == {'unit': 'm', 'building_code': 'ASCE 7 / ACI 318', 'seismic_zone': 'D', 'seismic': saved.json()['config']}
-    assert 'seismic' not in registered.signed_post(f'{path}/history/undo').json()['design_settings']
-    assert registered.signed_post(f'{path}/history/redo').json()['design_settings'] == settings
+    assert registered.client.get(f'{path}/history').json() == history_before
+    assert registered.signed_post(f'{path}/history/undo').status_code == 409
+    assert registered.client.get(path).json()['design_settings'] == settings
 
 
 def test_project_and_document_settings_keep_seismic_consistent(registered):

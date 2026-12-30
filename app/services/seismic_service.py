@@ -7,7 +7,6 @@ from app.models.user import User
 from app.schemas.project import DesignSettings
 from app.schemas.seismic import ProjectSeismicResponse, SeismicDesignConfig
 from app.services.access_service import get_accessible_project
-from app.services.document_service import append_revision, ensure_baseline
 from app.services.structural.seismic import evaluate_seismic
 
 
@@ -27,8 +26,6 @@ def update_project_seismic(db: Session, user: User, project_id: UUID, payload: S
     previous = project.design_settings if isinstance(project.design_settings, dict) else {}
     settings = {**previous, **DesignSettings(seismic=payload).stored(previous)}
     if settings != previous:
-        ensure_baseline(db, project)
         project.design_settings = settings
-        append_revision(db, project)
     db.commit()
     return evaluate_config(payload)
