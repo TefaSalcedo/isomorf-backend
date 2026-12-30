@@ -1,8 +1,10 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import TypedDict
 
 
 class LoadType(StrEnum):
@@ -43,13 +45,13 @@ class ElementLoadCreate(BaseModel):
     position: dict = Field(default_factory=dict)
 
 
-class ElementLoadUpdate(BaseModel):
-    element_id: UUID | None = None
-    load_type: LoadType | None = None
-    magnitude: float | None = None
-    unit: str | None = Field(default=None, max_length=30)
-    direction: str | None = Field(default=None, max_length=20)
-    position: dict | None = None
+class ElementLoadUpdate(TypedDict, total=False):
+    element_id: UUID | None
+    load_type: LoadType
+    magnitude: float
+    unit: Annotated[str, Field(max_length=30)]
+    direction: Annotated[str, Field(max_length=20)]
+    position: dict
 
 
 class ElementLoadPublic(BaseModel):
